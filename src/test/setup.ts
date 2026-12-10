@@ -3,10 +3,6 @@ import { cleanup } from '@testing-library/react'
 import React from 'react'
 import { afterEach, vi } from 'vitest'
 
-vi.mock('@vercel/analytics', () => ({
-  track: vi.fn(),
-}))
-
 vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
   useReducedMotion: () => false,

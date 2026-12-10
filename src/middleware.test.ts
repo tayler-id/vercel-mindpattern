@@ -1,4 +1,44 @@
+import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+/** Whether Vercel invokes the middleware at all for this user agent, using the
+ *  same has-matching Next applies to the matcher. */
+async function invokedFor(userAgent: string): Promise<boolean> {
+  const { config } = await import('./middleware')
+  const [entry] = config.matcher
+  return matchHas({ headers: { 'user-agent': userAgent } } as never, {}, entry.has, []) !== false
+}
+
+describe('middleware matcher', () => {
+  // Every page request used to invoke the middleware: 2.8M invocations in the
+  // week to 2026-12-10, nearly all of them browser-disguised scrapers. It only
+  // has work to do for the crawler families it records.
+  it('runs for every crawler family the middleware records', async () => {
+    const { AGENT_PATTERNS } = await import('./middleware')
+    for (const [pattern] of AGENT_PATTERNS) {
+      for (const name of pattern.source.split('|')) {
+        expect(await invokedFor(`Mozilla/5.0 (compatible; ${name}/1.0)`), name).toBe(true)
+      }
+    }
+  })
+
+  it('runs for the lowercase bingbot token Bing actually sends', async () => {
+    expect(
+      await invokedFor(
+        'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm) Chrome/116.0.1938.76 Safari/537.36',
+      ),
+    ).toBe(true)
+  })
+
+  it.each([
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36',
+    'Lightpanda/1.0',
+  ])('skips %s', async (userAgent) => {
+    expect(await invokedFor(userAgent)).toBe(false)
+  })
+})
 
 function requestFor(userAgent: string, pathname = '/story') {
   return {
@@ -26,7 +66,7 @@ describe('middleware', () => {
       { waitUntil } as never,
     )
 
-    expect(config.matcher).toEqual(['/((?!_next/|api/|favicon|.*\\.(?:png|jpg|svg|ico|css|js)$).*)'])
+    expect(config.matcher[0].source).toBe('/((?!_next/|api/|favicon|.*\\.(?:png|jpg|svg|ico|css|js)$).*)')
     expect(response.status).toBe(200)
     expect(waitUntil).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('https://backend.test/api/event', {

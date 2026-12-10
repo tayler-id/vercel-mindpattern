@@ -1,5 +1,4 @@
 // @vitest-environment-options { "url": "https://mindpattern.ai/" }
-import { track } from '@vercel/analytics'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isDevTraffic, trackEvent, trackView } from './analytics'
 
@@ -8,8 +7,6 @@ import { isDevTraffic, trackEvent, trackView } from './analytics'
  * the production origin. jsdom's default `http://localhost:3000/` made every
  * beacon a no-op and the assertions below unfalsifiable.
  */
-
-const mockedTrack = vi.mocked(track)
 
 function setSendBeacon(sendBeacon: ReturnType<typeof vi.fn>) {
   Object.defineProperty(navigator, 'sendBeacon', {
@@ -26,13 +23,12 @@ describe('analytics helpers', () => {
     vi.stubGlobal('fetch', vi.fn())
   })
 
-  it('tracks events through Vercel Analytics and the first-party beacon', async () => {
+  it('tracks events through the first-party beacon', async () => {
     const sendBeacon = vi.fn().mockReturnValue(true)
     setSendBeacon(sendBeacon)
 
     trackEvent('source_click', { domain: 'example.com', depth: 25 })
 
-    expect(mockedTrack).toHaveBeenCalledWith('source_click', { domain: 'example.com', depth: 25 })
     expect(sendBeacon).toHaveBeenCalledWith('/api/proxy/event', expect.any(Blob))
     const payload = JSON.parse(await sendBeacon.mock.calls[0][1].text())
     expect(payload).toMatchObject({
@@ -130,9 +126,6 @@ describe('analytics helpers', () => {
       throw new Error('blocked')
     })
     setSendBeacon(sendBeacon)
-    mockedTrack.mockImplementationOnce(() => {
-      throw new Error('blocked')
-    })
 
     expect(() => trackEvent('throwing')).not.toThrow()
   })
