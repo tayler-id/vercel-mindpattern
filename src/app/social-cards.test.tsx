@@ -17,7 +17,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-vi.mock('@vercel/analytics/next', () => ({ Analytics: () => null }))
 vi.mock('@/components/analytics/page-view', () => ({ PageViewTracker: () => null }))
 vi.mock('@/components/analytics/web-vitals', () => ({ WebVitalsTracker: () => null }))
 vi.mock('@/components/search/search-hotkey', () => ({ SearchHotkey: () => null }))

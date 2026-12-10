@@ -19,10 +19,6 @@ vi.mock('next/font/google', () => ({
   Source_Serif_4: () => ({ variable: 'font-source-serif' }),
 }))
 
-vi.mock('@vercel/analytics/next', () => ({
-  Analytics: () => <div data-testid="analytics" />,
-}))
-
 vi.mock('@/components/analytics/web-vitals', () => ({
   WebVitalsTracker: () => <div data-testid="web-vitals" />,
 }))
@@ -48,7 +44,6 @@ describe('layouts and navigation', () => {
     render(<RootLayout><main>Child</main></RootLayout>)
 
     expect(screen.getByText('Child')).toBeInTheDocument()
-    expect(screen.getByTestId('analytics')).toBeInTheDocument()
     expect(screen.getByTestId('web-vitals')).toBeInTheDocument()
     expect(screen.getByTestId('search-hotkey')).toBeInTheDocument()
   })

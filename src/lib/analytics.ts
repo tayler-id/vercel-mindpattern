@@ -1,5 +1,3 @@
-import { track } from '@vercel/analytics'
-
 export type AnalyticsProps = Record<string, string | number | boolean>
 
 const ANON_KEY = 'mp_anon'
@@ -350,16 +348,11 @@ function beacon(name: string, props?: AnalyticsProps) {
 
 /**
  * Privacy-safe event tracking: anonymous, no PII, no emails, no user ids.
- * Double-writes to Vercel Analytics and the first-party event store.
+ * Writes to the first-party event store only.
  * Fails silently — analytics must never break the page.
  */
 export function trackEvent(name: string, props?: AnalyticsProps) {
   if (optedOut()) return
-  try {
-    track(name, props)
-  } catch {
-    // best-effort
-  }
   beacon(name, props)
 }
 
@@ -369,7 +362,7 @@ export function trackView(kind: string, id: string) {
   if (kind === 'story') beacon('story_view', { id })
 }
 
-/** Route page view for the first-party event store; Vercel tracks separately. */
+/** Route page view for the first-party event store. */
 export function trackPageView(pathname: string) {
   if (optedOut()) return
   // Repeat after hydration: Next may restore the server URL after the eager
