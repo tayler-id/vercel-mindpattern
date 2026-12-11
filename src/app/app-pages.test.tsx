@@ -529,9 +529,14 @@ describe('app route pages', () => {
     api.getEntity.mockResolvedValueOnce(entity).mockResolvedValueOnce(entity).mockResolvedValueOnce(null)
     const page = await import('./(app)/e/[slug]/page')
 
-    await expect(page.generateMetadata({ params: Promise.resolve({ slug: 'OpenAI' }) })).resolves.toMatchObject({
-      title: 'OpenAI intelligence trail',
+    const entityMeta = await page.generateMetadata({ params: Promise.resolve({ slug: 'OpenAI' }) })
+    expect(entityMeta).toMatchObject({
+      title: 'OpenAI: AI news and sources',
+      description: expect.stringMatching(/^OpenAI: /),
+      openGraph: { images: [{ url: '/og/entity/openai' }] },
+      twitter: { images: [{ url: '/og/entity/openai' }] },
     })
+    expect(entityMeta.description).not.toContain('graph evidence connected to')
     render(await page.default({ params: Promise.resolve({ slug: 'OpenAI' }) }))
     expect(screen.getByRole('heading', { name: 'OpenAI' })).toBeInTheDocument()
     expect(screen.getByText('Showing the first 40 findings. More graph evidence exists in the corpus.')).toBeInTheDocument()

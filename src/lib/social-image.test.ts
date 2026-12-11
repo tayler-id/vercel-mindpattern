@@ -208,6 +208,37 @@ describe('social card layout', () => {
     expect(title?.color).toBe('#0e0e0f')
   })
 
+  // X often shows a shared link as the image alone, so the card has to carry
+  // what the story says, not only its headline.
+  it('draws the summary under the headline in muted ink, never the topic hue', () => {
+    const drawn = card({
+      title: 'Google releases two Gemini speech-to-text models',
+      dek: 'The batch model takes eight-hour files.',
+      accent: '#e63b12',
+      resolved: true,
+    })
+
+    expect(cardText(drawn.node)).toContain('The batch model takes eight-hour files.')
+    expect(cardStyles(drawn.node).find((s) => s.fontSize === 28)?.color).toBe('#55555a')
+  })
+
+  it('cuts a long summary at a word and marks the cut', () => {
+    const text = cardText(card({ title: 'Title', dek: 'word '.repeat(60), resolved: true }).node)
+
+    expect(text).toMatch(/word…/)
+    expect(text).not.toContain('word '.repeat(32))
+  })
+
+  it('steps the headline down a size to make room for a summary', () => {
+    const size = (dek?: string) =>
+      cardStyles(card({ title: 'Short one', dek, resolved: true }).node).find(
+        (s) => s.fontWeight === 800 && s.letterSpacing === -1,
+      )?.fontSize
+
+    expect(size()).toBe(66)
+    expect(size('A summary line.')).toBe(58)
+  })
+
   it('truncates a runaway title and facts line instead of overflowing the card', () => {
     const text = cardText(
       card({ title: 'x'.repeat(400), meta: [`${'y'.repeat(200)}`], resolved: true }).node,

@@ -49,6 +49,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ slug: string }
   return socialImageResponse({
     title: story.title,
     kicker: kickerLabel(story.section_id),
+    dek: story.dek || story.summary,
     meta: [
       story.issue_date ? shortDate(story.issue_date) : null,
       story.source_refs?.[0]?.domain,

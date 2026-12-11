@@ -255,6 +255,28 @@ describe('metadata survives a slow backend', () => {
       })
     })
 
+    // The report title is the agent name and a date, which told a reader
+    // nothing about the issue.
+    it('titles the briefing by its lead story and describes the rest', async () => {
+      api.lookupArchive.mockResolvedValue(listed)
+      api.getReport.mockResolvedValueOnce({
+        ...report,
+        title: 'Ramsay Research Agent — August 23, 2026',
+        content: '## Top 5 stories today\n### The agent stack consolidates\n### Browsers ship agents\n## Models',
+      })
+      const page = await import('./(app)/briefings/[date]/page')
+
+      const meta = await page.generateMetadata({ params: Promise.resolve({ date: '2026-08-23' }) })
+
+      expectCompleteCard(meta, {
+        title: 'AI briefing, Aug 23: The agent stack consolidates',
+        url: '/briefings/2026-08-23',
+        type: 'article',
+        image: '/og/briefing/2026-08-23',
+      })
+      expect(meta.description).toBe('Also today: Browsers ship agents.')
+    })
+
     it('keeps the archive title when the report fetch times out', async () => {
       api.lookupArchive.mockResolvedValue(listed)
       api.getReport.mockRejectedValueOnce(timeout())

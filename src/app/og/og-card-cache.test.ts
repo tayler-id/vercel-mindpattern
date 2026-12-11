@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   getStory: vi.fn(),
   getFinding: vi.fn(),
   getReport: vi.fn(),
+  getEntity: vi.fn(),
 }))
 
 // Only the loaders are stubbed. backendOutcome, the typed errors, and the
@@ -65,12 +66,63 @@ beforeEach(() => {
   api.getStory.mockReset()
   api.getFinding.mockReset()
   api.getReport.mockReset()
+  api.getEntity.mockReset()
+})
+
+async function entityCard(slug: string) {
+  const route = await import('./entity/[slug]/route')
+  await route.GET(new Request(`https://mindpattern.ai/og/entity/${slug}`), {
+    params: Promise.resolve({ slug }),
+  })
+  return lastCard()
+}
+
+// Entity pages shared the generic site card, so every one unfurled as
+// "The Wire". ChatGPT reads these pages more than any other kind.
+describe('entity social card', () => {
+  it('draws the entity, its counts and its newest finding', async () => {
+    api.getEntity.mockResolvedValue({
+      name: 'OpenAI',
+      counts: { sources: 129 },
+      total: 242,
+      story_units: [],
+      findings: [{ id: 2, title: 'OpenAI hires a CMO', run_date: '2026-12-11' }],
+    })
+
+    expect(await entityCard('openai')).toEqual({
+      title: 'OpenAI',
+      kicker: 'Dossier',
+      dek: 'Latest, Dec 11: OpenAI hires a CMO',
+      meta: ['242 findings', '129 sources'],
+      resolved: true,
+    })
+    expect(api.getEntity).toHaveBeenCalledWith('openai')
+  })
+
+  it('answers an unknown entity with a cacheable 404 and never draws the slug', async () => {
+    api.getEntity.mockResolvedValue(null)
+
+    expect(await entityCard('made-up-words')).toEqual({ resolved: false, status: 404 })
+  })
+
+  it('refuses a malformed slug without asking the backend', async () => {
+    expect(await entityCard('../etc')).toEqual({ resolved: false, status: 404 })
+    expect(api.getEntity).not.toHaveBeenCalled()
+  })
+
+  it('answers a degraded backend with a retryable status', async () => {
+    api.getEntity.mockRejectedValue(timeout())
+
+    expect(await entityCard('openai')).toMatchObject({ resolved: false, status: 503 })
+  })
 })
 
 describe('story social card', () => {
   it('draws the story and marks it cacheable', async () => {
     api.getStory.mockResolvedValue({
       title: 'Two poisoned LiteLLM releases drained credentials',
+      dek: 'Both builds shipped a stealer that read cloud keys.',
+      summary: 'A longer summary the card does not need.',
       section_id: 'models',
       issue_date: '2026-08-13',
       source_refs: [
@@ -82,12 +134,24 @@ describe('story social card', () => {
     expect(await storyCard('poisoned-litellm')).toEqual({
       title: 'Two poisoned LiteLLM releases drained credentials',
       kicker: 'Models',
+      dek: 'Both builds shipped a stealer that read cloud keys.',
       meta: ['Aug 13', 'github.com', '2 sources'],
       accent: '#e63b12',
       accentText: '#b32d0e',
       resolved: true,
     })
     expect(api.getStory).toHaveBeenCalledWith('poisoned-litellm')
+  })
+
+  it('falls back to the summary when a story has no dek', async () => {
+    api.getStory.mockResolvedValue({
+      title: 'No dek',
+      summary: 'The summary carries the card.',
+      issue_date: '2026-08-13',
+      source_refs: [],
+    })
+
+    expect((await storyCard('no-dek')).dek).toBe('The summary carries the card.')
   })
 
   it('names one source by its domain rather than counting it', async () => {
@@ -185,10 +249,37 @@ describe('briefing social card', () => {
     expect(await briefingCard('2026-08-13')).toEqual({
       title: 'Ramsay Research Agent — August 13, 2026',
       kicker: 'Daily briefing',
-      meta: ['Aug 13', '3 sections'],
+      dek: null,
+      meta: ['Aug 13', null, '3 sections'],
       resolved: true,
     })
     expect(api.getReport).toHaveBeenCalledWith('2026-08-13')
+  })
+
+  // The report title is the pipeline's agent name and a date, which told a
+  // reader nothing about what was in the issue.
+  it('leads with the top story and lists the next ones', async () => {
+    api.getReport.mockResolvedValue({
+      title: 'Ramsay Research Agent — December 11, 2026',
+      content: [
+        '# Ramsay Research Agent — December 11, 2026',
+        '## Top 5 stories today',
+        '### Guards moved into hooks, and so did the worm',
+        'body',
+        '### Agent identity money is chasing a revocation problem',
+        '### Agents now sign up for software',
+        '## Security',
+        '### Not a top story',
+      ].join('\n'),
+    })
+
+    expect(await briefingCard('2026-12-11')).toEqual({
+      title: 'Guards moved into hooks, and so did the worm',
+      kicker: 'Daily briefing',
+      dek: 'Also today: Agent identity money is chasing a revocation problem. Agents now sign up for software.',
+      meta: ['Dec 11', '3 top stories', '2 sections'],
+      resolved: true,
+    })
   })
 
   it('answers a date with no briefing with a cacheable 404', async () => {

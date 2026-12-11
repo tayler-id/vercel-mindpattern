@@ -1,3 +1,4 @@
+// @vitest-environment-options { "url": "https://mindpattern.ai/" }
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShareButton } from './share-button'
@@ -54,6 +55,65 @@ describe('ShareButton', () => {
     )
     expect(analytics.trackEvent).toHaveBeenCalledWith('share', { id: 'x:Story One' })
     expect(analytics.trackEvent).toHaveBeenCalledWith('share', { id: 'linkedin:Story One' })
+  })
+
+  // A shared link used to go out as a bare headline, or on LinkedIn as an empty
+  // post. The summary is what gives the post something to say.
+  it('puts the summary in the X and Bluesky post text', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    render(<ShareButton title="Story One" text="It matters because of this." url="/s/story-one" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share on X' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Share on Bluesky' }))
+
+    const x = new URL(String(open.mock.calls[0][0]))
+    expect(x.searchParams.get('text')).toBe('Story One\n\nIt matters because of this.')
+    const bsky = new URL(String(open.mock.calls[1][0]))
+    expect(bsky.searchParams.get('text')).toBe(
+      'Story One\n\nIt matters because of this.\n\nhttps://mindpattern.ai/s/story-one',
+    )
+  })
+
+  it('keeps the X post inside its length limit', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    render(<ShareButton title="Story One" text={'word '.repeat(100)} url="/s/story-one" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share on X' }))
+
+    // X counts every link as 23 characters, so the text keeps room for it.
+    const text = new URL(String(open.mock.calls[0][0])).searchParams.get('text') ?? ''
+    expect(text.length + 1 + 23).toBeLessThanOrEqual(280)
+    expect(text.endsWith('…')).toBe(true)
+  })
+
+  // LinkedIn's share link cannot carry text, so the post is copied for pasting.
+  it('copies a ready post before opening LinkedIn and says so', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    setClipboardWrite(writeText)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+    render(<ShareButton title="Story One" text="It matters." url="/s/story-one" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share on LinkedIn' }))
+
+    expect(writeText).toHaveBeenCalledWith('Story One\n\nIt matters.\n\nhttps://mindpattern.ai/s/story-one')
+    expect(open).toHaveBeenCalledWith(
+      expect.stringContaining('https://www.linkedin.com/sharing/share-offsite/?'),
+      '_blank',
+      'noopener,noreferrer,width=640,height=560',
+    )
+    expect(await screen.findByText('Post text copied, paste it in LinkedIn')).toBeInTheDocument()
+  })
+
+  it('hands the summary to the native share sheet', async () => {
+    const share = vi.fn().mockResolvedValue(undefined)
+    setNavigatorShare(share)
+
+    render(<ShareButton title="Native Story" text="Why it matters." />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+
+    await waitFor(() =>
+      expect(share).toHaveBeenCalledWith({ title: 'Native Story', text: 'Why it matters.', url: window.location.href }),
+    )
   })
 
   it('uses native share when available and ignores dismissed sheets', async () => {

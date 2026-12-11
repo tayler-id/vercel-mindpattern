@@ -1,4 +1,5 @@
 import { backendOutcome, getReport } from '@/lib/api'
+import { briefingSummary, topStories } from '@/lib/briefing-headlines'
 import { shortDate } from '@/lib/format'
 import {
   NOT_FOUND_STATUS,
@@ -52,11 +53,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ date: string }
 
   const report = outcome.data
   const sections = sectionCount(report.content)
+  // The report title is the agent name and a date. The lead story is what a
+  // reader decides on, so it takes the headline when the issue has one.
+  const top = topStories(report.content)
 
   return socialImageResponse({
-    title: report.title,
+    title: top[0] ?? report.title,
     kicker: 'Daily briefing',
-    meta: [shortDate(date), sections ? `${sections} sections` : null],
+    dek: briefingSummary(report.content),
+    meta: [
+      shortDate(date),
+      top.length ? `${top.length} top stories` : null,
+      sections ? `${sections} sections` : null,
+    ],
     resolved: Boolean(report.title),
   })
 }
