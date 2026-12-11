@@ -80,6 +80,22 @@ describe('middleware', () => {
     })
   })
 
+  // Claude-User fetches a page because a person asked Claude something.
+  // Claude-SearchBot is the index crawler. One label for both made November's
+  // 164k Claude hits unreadable as a count of people.
+  it.each([
+    ['Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)', 'claude-user'],
+    ['Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +Claude-SearchBot@anthropic.com)', 'claude-search'],
+  ])('records %s as %s', async (userAgent, family) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { middleware } = await import('./middleware')
+
+    middleware(requestFor(userAgent, '/e/qwen') as never, { waitUntil: vi.fn() } as never)
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ target: family })
+  })
+
   it('does not record ordinary browser traffic', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
