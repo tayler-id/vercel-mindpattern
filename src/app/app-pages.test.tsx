@@ -59,10 +59,12 @@ vi.mock('@/components/briefing/audio-briefing-player', () => ({
 vi.mock('@/components/briefing/report-markdown', () => ({
   ReportMarkdown: ({ content }: { content: string }) => <article>{content}</article>,
 }))
+const wireListProps = vi.hoisted(() => ({ stories: [] as Record<string, unknown>[] }))
 vi.mock('@/components/wire/wire-list', () => ({
-  WireList: ({ stories, canLoadMore }: { stories: { title: string }[]; canLoadMore?: boolean }) => (
-    <div data-testid="wire-list">{stories.map((story) => story.title).join(',')}:{String(canLoadMore)}</div>
-  ),
+  WireList: ({ stories, canLoadMore }: { stories: { title: string }[]; canLoadMore?: boolean }) => {
+    wireListProps.stories = stories as Record<string, unknown>[]
+    return <div data-testid="wire-list">{stories.map((story) => story.title).join(',')}:{String(canLoadMore)}</div>
+  },
 }))
 vi.mock('@/components/wire/wire-row', () => ({
   WireRow: ({ finding, rank }: { finding: { title: string }; rank: number }) => <div data-testid="wire-row">{rank}:{finding.title}</div>,
@@ -237,24 +239,61 @@ describe('app route pages', () => {
     api.getFindings.mockResolvedValue([finding])
     api.getReports.mockResolvedValue([])
     const { default: WirePage } = await import('./(app)/page')
+    const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
 
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'trending' }) }))
+    render(await WirePage())
     expect(screen.getByRole('heading', { name: /Trending now/i })).toBeInTheDocument()
     expect(screen.getByTestId('wire-list')).toHaveTextContent('Story Two,Story One:false')
 
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'latest' }) }))
+    render(await WireViewPage({ params: Promise.resolve({ view: 'latest' }) }))
     expect(screen.getByTestId('wire-row')).toHaveTextContent('1:Finding One')
 
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'most-read' }) }))
+    render(await WireViewPage({ params: Promise.resolve({ view: 'most-read' }) }))
     expect(screen.getByRole('heading', { name: /Most read/i })).toBeInTheDocument()
 
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'topics' }) }))
+    render(await WireViewPage({ params: Promise.resolve({ view: 'topics' }) }))
+    await expect(WireViewPage({ params: Promise.resolve({ view: 'bogus' }) })).rejects.toThrow('NEXT_NOT_FOUND')
     expect(screen.getByText('NEWS')).toBeInTheDocument()
 
     api.getTrending.mockRejectedValueOnce(new Error('down'))
     api.getFindings.mockRejectedValueOnce(new Error('down'))
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'bad-view' }) }))
+    render(await WirePage())
     expect(screen.getByText('The wire is quiet. Nothing is loading right now.')).toBeInTheDocument()
+  })
+
+  // A full story carries its body, graph edges and evidence. Sixty of them in
+  // the client list made the homepage 1.8 MB, and a row reads a dozen fields.
+  it('sends the wire list only the fields a row reads', async () => {
+    api.getStats.mockResolvedValue({ findings: 10, sources: 2, by_date: {}, by_agent: {} })
+    api.getReports.mockResolvedValue([])
+    api.getStories.mockResolvedValue({ items: [], total: 0, has_more: false })
+    api.getTrending.mockResolvedValue({
+      items: Array.from({ length: 20 }, (_, i) => ({
+        ...story,
+        slug: `story-${i}`,
+        graph_edges: [{ source: 'a', target: 'b', relationship: 'cites', evidence: 'x'.repeat(400) }],
+      })),
+    })
+    const { default: WirePage } = await import('./(app)/page')
+
+    render(await WirePage())
+
+    const [sent] = wireListProps.stories
+    expect(sent).toMatchObject({
+      slug: 'story-0',
+      title: 'Story One',
+      summary: 'Story summary',
+      issue_date: '2026-07-02',
+      confidence: 'source-backed',
+      source_refs: story.source_refs,
+      entity_count: 1,
+    })
+    expect(sent.take).toBeTruthy()
+    for (const heavy of ['graph_edges', 'body_markdown', 'dek', 'why_now']) {
+      expect(sent, heavy).not.toHaveProperty(heavy)
+    }
+    expect(sent.related_paths).toEqual([])
+    expect(sent.claim_evidence).toEqual([])
   })
 
   it('renders the wire page archive pagination, report rail, and stats/report fallbacks', async () => {
@@ -271,8 +310,9 @@ describe('app route pages', () => {
       .mockResolvedValueOnce({ items: [{ ...story, slug: 'archive-two', title: 'Archive Two' }], total: 75, has_more: false })
     api.getTrending.mockResolvedValue({ items: [{ ...story, entity_refs: [{ slug: 'entity-one' }] }] })
     const { default: WirePage } = await import('./(app)/page')
+    const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
 
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'trending' }) }))
+    render(await WirePage())
 
     expect(screen.getByRole('link', { name: /Latest briefing/ })).toHaveAttribute('href', '/briefings/2026-07-03')
     expect(screen.getByText('latest 2 of 75')).toBeInTheDocument()
@@ -288,7 +328,7 @@ describe('app route pages', () => {
     api.getFeed.mockResolvedValueOnce({
       items: [{ ...finding, entities: [{ slug: 'openai' }] }],
     })
-    render(await WirePage({ searchParams: Promise.resolve({ view: 'latest' }) }))
+    render(await WireViewPage({ params: Promise.resolve({ view: 'latest' }) }))
     expect(screen.getByTestId('wire-row')).toHaveTextContent('1:Finding One')
   })
 
