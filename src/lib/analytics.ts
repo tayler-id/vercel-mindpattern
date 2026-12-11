@@ -174,6 +174,21 @@ function captureCampaignTags() {
       }
     }
 
+    // utm_source alone still names where the reader came from. ChatGPT adds
+    // utm_source=chatgpt.com to its links and usually sends no referrer, and
+    // its readers land on entity and finding pages as often as stories.
+    if (!optedOut() && !storedChannel()) {
+      const channel = normalizeTag(url.searchParams.get('utm_source'), CHANNEL_RE)
+      if (channel) {
+        memoryChannel = channel
+        try {
+          sessionStorageOrNull()?.setItem(CHANNEL_KEY, channel)
+        } catch {
+          // The module-scoped fallback keeps attribution for this document.
+        }
+      }
+    }
+
     for (const key of utmKeys) url.searchParams.delete(key)
     window.history.replaceState(window.history.state, '', url.toString())
   } catch {

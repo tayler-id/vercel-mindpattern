@@ -15,6 +15,31 @@ function setSendBeacon(sendBeacon: ReturnType<typeof vi.fn>) {
   })
 }
 
+describe('answer engine attribution', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+    vi.resetModules()
+  })
+
+  // ChatGPT adds utm_source=chatgpt.com to every link it hands a reader and
+  // usually sends no referrer. Before this, those readers counted as direct
+  // traffic unless the link also carried a utm_campaign.
+  it('records utm_source as the referrer on any page, without a campaign', async () => {
+    history.replaceState(null, '', '/e/qwen?utm_source=chatgpt.com')
+    const sendBeacon = vi.fn().mockReturnValue(true)
+    setSendBeacon(sendBeacon)
+    const { trackPageView } = await import('./analytics')
+
+    trackPageView('/e/qwen')
+
+    const payload = JSON.parse(await sendBeacon.mock.calls[0][1].text())
+    expect(payload).toMatchObject({ type: 'page_view', path: '/e/qwen', ref_domain: 'chatgpt.com' })
+    expect(payload).not.toHaveProperty('campaign_id')
+    expect(window.location.search).toBe('')
+  })
+})
+
 describe('analytics helpers', () => {
   beforeEach(() => {
     localStorage.clear()
