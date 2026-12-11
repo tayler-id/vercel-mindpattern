@@ -238,8 +238,8 @@ describe('app route pages', () => {
     api.getPopular.mockResolvedValue({ items: [story] })
     api.getFindings.mockResolvedValue([finding])
     api.getReports.mockResolvedValue([])
-    const { default: WirePage } = await import('./(app)/page')
     const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
+    const WirePage = () => WireViewPage({ params: Promise.resolve({ view: 'trending' }) })
 
     render(await WirePage())
     expect(screen.getByRole('heading', { name: /Trending now/i })).toBeInTheDocument()
@@ -274,7 +274,8 @@ describe('app route pages', () => {
         graph_edges: [{ source: 'a', target: 'b', relationship: 'cites', evidence: 'x'.repeat(400) }],
       })),
     })
-    const { default: WirePage } = await import('./(app)/page')
+    const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
+    const WirePage = () => WireViewPage({ params: Promise.resolve({ view: 'trending' }) })
 
     render(await WirePage())
 
@@ -309,8 +310,8 @@ describe('app route pages', () => {
       .mockResolvedValueOnce({ items: [story], total: 75, has_more: true })
       .mockResolvedValueOnce({ items: [{ ...story, slug: 'archive-two', title: 'Archive Two' }], total: 75, has_more: false })
     api.getTrending.mockResolvedValue({ items: [{ ...story, entity_refs: [{ slug: 'entity-one' }] }] })
-    const { default: WirePage } = await import('./(app)/page')
     const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
+    const WirePage = () => WireViewPage({ params: Promise.resolve({ view: 'trending' }) })
 
     render(await WirePage())
 
