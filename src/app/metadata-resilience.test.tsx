@@ -417,15 +417,16 @@ describe('metadata survives a slow backend', () => {
   describe('/', () => {
     it('builds every view card without a backend call', async () => {
       const page = await import('./(app)/page')
+      const viewPage = await import('./(app)/wire/[view]/page')
 
-      expectCompleteCard(await page.generateMetadata({ searchParams: Promise.resolve({}) }), {
+      expectCompleteCard(page.metadata, {
         title: 'MindPattern - AI Research Intelligence',
         url: '/',
         type: 'website',
         image: '/og/view/trending',
       })
       expectCompleteCard(
-        await page.generateMetadata({ searchParams: Promise.resolve({ view: 'latest' }) }),
+        await viewPage.generateMetadata({ params: Promise.resolve({ view: 'latest' }) }),
         {
           title: 'Latest signals · most recent first',
           url: '/?view=latest',
