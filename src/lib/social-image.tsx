@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og'
+import { clipAtWord } from '@/lib/briefing-headlines'
 import { SITE_TITLE } from '@/lib/site'
 
 export const SOCIAL_IMAGE_SIZE = { width: 1200, height: 630 }
@@ -76,11 +77,12 @@ export function dedash(text: string): string {
     .join(' ')
 }
 
-function titleSize(title: string): number {
-  if (title.length > 125) return 44
-  if (title.length > 90) return 50
-  if (title.length > 60) return 58
-  return 66
+const TITLE_SIZES = [66, 58, 50, 44]
+
+/** One step smaller when a summary line shares the space. */
+function titleSize(title: string, withDek: boolean): number {
+  const step = title.length > 125 ? 3 : title.length > 90 ? 2 : title.length > 60 ? 1 : 0
+  return TITLE_SIZES[Math.min(step + (withDek ? 1 : 0), TITLE_SIZES.length - 1)]
 }
 
 /**
@@ -98,8 +100,9 @@ export function metaLine(parts: (string | null | undefined)[]): string {
 /**
  * Shared social-card renderer for stories, findings, briefings and wire views.
  *
- * Layout is masthead, headline, facts line, with one neutral hairline above and
- * below the headline block. The topic hue appears in exactly one place, the
+ * Layout is masthead, headline, summary, facts line, with one neutral hairline
+ * above and below the headline block. X often shows a shared link as the image
+ * alone, so the summary line is what tells a reader what the story says. The topic hue appears in exactly one place, the
  * masthead dot, as a fill. No border, rule, ring or stroke anywhere in the card
  * carries it, and the foot band is neutral ink so a card is never colour-coded
  * by a hue with no legend to decode it.
@@ -113,6 +116,7 @@ export function metaLine(parts: (string | null | undefined)[]): string {
 export function socialImageResponse({
   title,
   kicker,
+  dek,
   meta,
   accent,
   accentText,
@@ -121,6 +125,8 @@ export function socialImageResponse({
 }: {
   title?: string | null
   kicker?: string | null
+  /** One-line summary under the headline. Cut at a word to two lines. */
+  dek?: string | null
   meta?: (string | null | undefined)[]
   accent?: string | null
   accentText?: string | null
@@ -130,6 +136,7 @@ export function socialImageResponse({
 }) {
   const displayTitle = dedash((title?.trim() || FALLBACK_TITLE).slice(0, 160))
   const displayKicker = dedash(kicker?.trim().toUpperCase().slice(0, 80) || '')
+  const displayDek = dek?.trim() ? dedash(clipAtWord(dek, 150)) : ''
   const displayMeta = metaLine(meta ?? []).slice(0, 90)
   const color = accent || INK
   const kickerColor = accentText || MUTED
@@ -223,7 +230,7 @@ export function socialImageResponse({
                 // Leading tight enough to read as a headline, loose enough that
                 // the clip does not shave the descenders off the last line.
                 paddingBottom: 8,
-                fontSize: titleSize(displayTitle),
+                fontSize: titleSize(displayTitle, Boolean(displayDek)),
                 fontWeight: 800,
                 letterSpacing: -1,
                 lineHeight: 1.12,
@@ -232,6 +239,22 @@ export function socialImageResponse({
             >
               {displayTitle}
             </div>
+            {displayDek ? (
+              <div
+                style={{
+                  display: 'flex',
+                  marginTop: 14,
+                  maxHeight: 80,
+                  overflow: 'hidden',
+                  fontSize: 28,
+                  fontWeight: 500,
+                  lineHeight: 1.35,
+                  color: MUTED,
+                }}
+              >
+                {displayDek}
+              </div>
+            ) : null}
           </div>
           <div
             style={{

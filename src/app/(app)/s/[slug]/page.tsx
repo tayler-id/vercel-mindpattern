@@ -327,6 +327,7 @@ export default async function StoryPage({ params }: Params) {
             </div>
             <ShareButton
               title={story.title}
+              text={story.dek || story.summary}
               url={`/s/${story.slug}`}
               className="ml-auto"
             />

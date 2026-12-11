@@ -30,6 +30,7 @@ function stripLeadingTitle(content: string, title: string): string {
 }
 import { absoluteUrl, shortReportDescription, SITE_NAME } from '@/lib/site'
 import { shortDate } from '@/lib/format'
+import { briefingSummary, briefingTitle } from '@/lib/briefing-headlines'
 
 // A day-long TTL is safe here because content changes once a day and the
 // nightly publish purges what it changed via POST /api/revalidate.
@@ -66,9 +67,14 @@ function titleForDate(date: string): string {
 // dimensions, and a large twitter card. Degraded, the card keeps the right
 // title, description and URL; the image falls back to the generic card, which
 // `/og/briefing/[date]` ships under a short negative TTL so it is not pinned.
-function briefingCard(date: string, title: string, degraded = false): Metadata {
+function briefingCard(
+  date: string,
+  title: string,
+  degraded = false,
+  summary: string | null = null,
+): Metadata {
   const canonical = `/briefings/${date}`
-  const description = shortReportDescription(title, date)
+  const description = summary ?? shortReportDescription(title, date)
   const images = [
     {
       url: `/og/briefing/${date}`,
@@ -119,7 +125,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (report === 'unreachable') {
     return briefingCard(date, archive.title ?? titleForDate(date), true)
   }
-  return briefingCard(date, report?.title ?? archive.title ?? titleForDate(date))
+  // The report title is the agent name and a date. The lead story is what a
+  // reader decides on, so the card leads with it when the issue has one.
+  const named = report?.title ?? archive.title ?? titleForDate(date)
+  return briefingCard(
+    date,
+    briefingTitle(date, report?.content, named),
+    false,
+    briefingSummary(report?.content),
+  )
 }
 
 /** Shown when the backend times out. A 200 with a way onward beats a 500. */
@@ -245,7 +259,12 @@ export default async function BriefingPage({ params }: Params) {
             <p className="type-kicker text-ink-faint">
               {wordCount.toLocaleString()} words · {readTime} min read
             </p>
-            <ShareButton title={report.title} url={`/briefings/${date}`} className="ml-auto" />
+            <ShareButton
+              title={briefingTitle(date, report.content, report.title)}
+              text={briefingSummary(report.content) ?? undefined}
+              url={`/briefings/${date}`}
+              className="ml-auto"
+            />
           </div>
         </header>
 

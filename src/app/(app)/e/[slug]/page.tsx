@@ -8,6 +8,7 @@ import { JsonLd } from '@/components/json-ld'
 import { getEntity, isBackendUnreachable } from '@/lib/api'
 import type { PublicEntity } from '@/lib/types'
 import { absoluteUrl, SITE_NAME } from '@/lib/site'
+import { entityDescription } from '@/lib/entity-summary'
 
 // A day-long TTL is safe here because content changes once a day and the
 // nightly publish purges what it changed via POST /api/revalidate.
@@ -71,8 +72,8 @@ function nameFromSlug(slug: string): string {
 // measured 10.5s warm, past the 10s fetch budget, so this page threw on every
 // click and the 500 carried no social tags at all. Both branches emit og:title,
 // og:description, og:type, og:url, og:image with dimensions, and a large
-// twitter card. Entities have no bespoke card route, so they share the static
-// site image the way /work and /explore do.
+// twitter card. Both point at /og/entity/[slug], which answers a backend
+// outage with a retryable 503 rather than pinning the generic card.
 function entityCard(opts: {
   slug: string
   name: string
@@ -80,8 +81,9 @@ function entityCard(opts: {
   degraded?: boolean
 }): Metadata {
   const { slug, name, description, degraded } = opts
-  const title = `${name} intelligence trail`
+  const title = `${name}: AI news and sources`
   const canonical = `/e/${slug}`
+  const image = `/og/entity/${slug}`
   const imageAlt = `${name} · ${SITE_NAME}`
   return {
     title,
@@ -99,7 +101,7 @@ function entityCard(opts: {
       url: canonical,
       images: [
         {
-          url: '/opengraph-image',
+          url: image,
           width: 1200,
           height: 630,
           type: 'image/png',
@@ -111,7 +113,7 @@ function entityCard(opts: {
       card: 'summary_large_image',
       title,
       description,
-      images: [{ url: '/opengraph-image', alt: imageAlt }],
+      images: [{ url: image, alt: imageAlt }],
     },
   }
 }
@@ -157,7 +159,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return entityCard({
     slug: entity.slug,
     name: entity.name,
-    description: `MindPattern newsletter stories, sources, and graph evidence connected to ${entity.name}.`,
+    description: entityDescription(entity),
   })
 }
 
