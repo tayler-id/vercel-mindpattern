@@ -45,7 +45,7 @@ export function ShareButton({
 }) {
   const native = useSyncExternalStore(noopSubscribe, clientHasShare, serverHasShare)
   const [copied, setCopied] = useState(false)
-  const [linkedInCopied, setLinkedInCopied] = useState(false)
+  const [linkedInNote, setLinkedInNote] = useState<string | null>(null)
 
   const url = () =>
     sharePath ? new URL(sharePath, window.location.origin).toString() : window.location.href
@@ -61,15 +61,29 @@ export function ShareButton({
     window.open(intent, '_blank', 'noopener,noreferrer,width=640,height=560')
     trackEvent('share', { id: `${network}:${title.slice(0, 50)}` })
   }
-  // LinkedIn's share link takes a URL and nothing else, so the post is put on
-  // the clipboard first, while this page still has focus to allow it.
+  // LinkedIn's documented share link takes a URL and nothing else, so people
+  // posted a bare image. Its feed link opens the composer with the post typed
+  // in, but only in desktop browsers. Phones land on the plain feed from it,
+  // so they get the share link and paste. The feed link is undocumented, so
+  // both paths put the post on the clipboard while this page has focus.
   const shareLinkedIn = () => {
     const link = url()
+    const post = `${postText(title, text, 1200)}\n\n${link}`
+    const phone = window.matchMedia?.('(pointer: coarse)').matches ?? false
     navigator.clipboard
-      ?.writeText(`${postText(title, text, 1200)}\n\n${link}`)
-      .then(() => setLinkedInCopied(true))
+      ?.writeText(post)
+      .then(() =>
+        setLinkedInNote(
+          phone ? 'Post text copied, paste it in LinkedIn' : 'Text copied too, paste it if the post is empty',
+        ),
+      )
       .catch(() => {})
-    open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`, 'linkedin')
+    open(
+      phone
+        ? `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`
+        : `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(post)}`,
+      'linkedin',
+    )
   }
   const copy = async () => {
     try {
@@ -132,9 +146,9 @@ export function ShareButton({
         {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-ok" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
         {copied ? 'Copied' : 'Copy link'}
       </button>
-      {linkedInCopied && (
+      {linkedInNote && (
         <span role="status" className="font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-ink-soft">
-          Post text copied, paste it in LinkedIn
+          {linkedInNote}
         </span>
       )}
     </span>
