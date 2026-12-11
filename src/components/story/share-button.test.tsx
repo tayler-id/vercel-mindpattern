@@ -18,6 +18,14 @@ function setNavigatorShare(value: unknown) {
   })
 }
 
+// jsdom has no matchMedia, which the component reads as a desktop browser.
+function setPhone(phone: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({ matches: phone && query === '(pointer: coarse)' }),
+  })
+}
+
 function setClipboardWrite(writeText: unknown) {
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -30,6 +38,7 @@ describe('ShareButton', () => {
     analytics.trackEvent.mockReset()
     setNavigatorShare(undefined)
     setClipboardWrite(vi.fn().mockResolvedValue(undefined))
+    Reflect.deleteProperty(window, 'matchMedia')
   })
 
   it('offers explicit social and copy actions when native share is unavailable', async () => {
@@ -49,7 +58,7 @@ describe('ShareButton', () => {
     )
     expect(open).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('https://www.linkedin.com/sharing/share-offsite/?'),
+      expect.stringContaining('https://www.linkedin.com/feed/?shareActive=true&'),
       '_blank',
       'noopener,noreferrer,width=640,height=560',
     )
@@ -86,8 +95,30 @@ describe('ShareButton', () => {
     expect(text.endsWith('…')).toBe(true)
   })
 
-  // LinkedIn's share link cannot carry text, so the post is copied for pasting.
-  it('copies a ready post before opening LinkedIn and says so', async () => {
+  // People shared to LinkedIn without typing anything, so the post went out as
+  // a bare image. On desktop the composer opens with the post already typed.
+  it('opens the LinkedIn composer with the post typed in on desktop', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    setClipboardWrite(writeText)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const post = 'Story One\n\nIt matters.\n\nhttps://mindpattern.ai/s/story-one'
+
+    render(<ShareButton title="Story One" text="It matters." url="/s/story-one" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share on LinkedIn' }))
+
+    const intent = new URL(String(open.mock.calls[0][0]))
+    expect(intent.origin + intent.pathname).toBe('https://www.linkedin.com/feed/')
+    expect(intent.searchParams.get('shareActive')).toBe('true')
+    expect(intent.searchParams.get('text')).toBe(post)
+    // The prefill link is undocumented, so the post is also on the clipboard.
+    expect(writeText).toHaveBeenCalledWith(post)
+    expect(await screen.findByText('Text copied too, paste it if the post is empty')).toBeInTheDocument()
+  })
+
+  // Phone browsers land on the plain feed from the prefill link, and the share
+  // sheet drops the text, so on a phone pasting is the only way text gets in.
+  it('copies the post and opens the share link on a phone', async () => {
+    setPhone(true)
     const writeText = vi.fn().mockResolvedValue(undefined)
     setClipboardWrite(writeText)
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
@@ -95,12 +126,10 @@ describe('ShareButton', () => {
     render(<ShareButton title="Story One" text="It matters." url="/s/story-one" />)
     fireEvent.click(screen.getByRole('button', { name: 'Share on LinkedIn' }))
 
+    const intent = new URL(String(open.mock.calls[0][0]))
+    expect(intent.origin + intent.pathname).toBe('https://www.linkedin.com/sharing/share-offsite/')
+    expect(intent.searchParams.get('url')).toBe('https://mindpattern.ai/s/story-one')
     expect(writeText).toHaveBeenCalledWith('Story One\n\nIt matters.\n\nhttps://mindpattern.ai/s/story-one')
-    expect(open).toHaveBeenCalledWith(
-      expect.stringContaining('https://www.linkedin.com/sharing/share-offsite/?'),
-      '_blank',
-      'noopener,noreferrer,width=640,height=560',
-    )
     expect(await screen.findByText('Post text copied, paste it in LinkedIn')).toBeInTheDocument()
   })
 
