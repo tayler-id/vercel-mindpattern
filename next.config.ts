@@ -10,16 +10,19 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return {
-      // The wire's tabs are shared as /?view=<tab>. Serving them from their
-      // own route keeps / cacheable; reading the query on / made every visit
-      // a fresh server render. src/lib/wire-views.test.ts keeps this list in
-      // step with WIRE_VIEWS.
+      // The wire, / and its tabs shared as /?view=<tab>, is served from
+      // /wire/[view], which is cached after its first request. A page at /
+      // read the query, so every visit was a fresh server render. A static
+      // page at / would render during the build instead, and its backend
+      // calls pushed the sitemap past its timeout and failed a deploy.
+      // src/lib/wire-views.test.ts keeps this list in step with WIRE_VIEWS.
       beforeFiles: [
         {
           source: "/",
           has: [{ type: "query", key: "view", value: "(?<view>latest|most-read|topics)" }],
           destination: "/wire/:view",
         },
+        { source: "/", destination: "/wire/trending" },
       ],
       afterFiles: [
         {

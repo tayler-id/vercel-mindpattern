@@ -25,7 +25,7 @@ async function servedFrom(path: string): Promise<string> {
 }
 
 // Reading searchParams on / made every homepage visit a fresh server render.
-// The tabs keep their shared /?view= links, served from a cached route.
+// The homepage and its shared /?view= links are served from a cached route.
 describe('wire view routing', () => {
   it.each(WIRE_VIEWS.filter((view) => view !== DEFAULT_WIRE_VIEW))(
     'serves the shared %s link from its own cached route',
@@ -35,9 +35,9 @@ describe('wire view routing', () => {
   )
 
   it.each(['/', '/?view=trending', '/?view=bogus', '/?utm_source=chatgpt.com'])(
-    'serves %s from the cached homepage',
+    'serves %s as the cached trending view',
     async (path) => {
-      expect(await servedFrom(path)).toBe('/')
+      expect(await servedFrom(path)).toBe(`/wire/${DEFAULT_WIRE_VIEW}`)
     },
   )
 })
