@@ -25,7 +25,7 @@ const NAV_ITEMS = [
 ] as const
 
 function SidebarNav() {
-  const pathname = usePathname()
+  const pathname = usePathname() ?? ''
 
   const isActive = (path: string) => {
     if (path === '/') return pathname === '/'

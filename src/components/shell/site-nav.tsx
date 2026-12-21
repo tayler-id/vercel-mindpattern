@@ -66,7 +66,7 @@ const PILL_CLASS =
  * it tracks hover and settles back on the active route.
  */
 export function HeaderNav() {
-  const pathname = usePathname()
+  const pathname = usePathname() ?? ''
   const activeIndex = HEADER_TABS.findIndex((t) => t.match(pathname))
   const [hover, setHover] = useState<number | null>(null)
   const itemRefs = useRef<Array<HTMLElement | null>>([])
@@ -122,7 +122,7 @@ const TAB_ITEMS = [
  * a tab that can't activate isn't navigation — subscribe is a page CTA.
  */
 export function BottomTabBar() {
-  const pathname = usePathname()
+  const pathname = usePathname() ?? ''
   const active = TAB_ITEMS.findIndex((t) => t.match(pathname))
   return (
     <nav
