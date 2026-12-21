@@ -104,6 +104,46 @@ describe('backendFetch', () => {
   })
 })
 
+describe('orLastGood', () => {
+  let fetchMock: FetchMock
+
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  it('repeats an unanswered request, accepting a saved response of any age', async () => {
+    fetchMock
+      .mockResolvedValueOnce(mockJsonResponse({}, { ok: false, status: 503 }))
+      .mockResolvedValueOnce(mockJsonResponse({ items: ['saved'] }))
+    const { getTrending, orLastGood } = await importApiWithBackend()
+
+    await expect(orLastGood((o) => getTrending({ limit: 60 }, o))).resolves.toEqual({
+      items: ['saved'],
+    })
+
+    const [first, second] = fetchMock.mock.calls
+    // Next keys a saved response on the URL and the fetch options other than
+    // `next`, so any other difference would look up a response nobody saved.
+    expect(second[0]).toBe(first[0])
+    expect(Object.keys(second[1])).toEqual(Object.keys(first[1]))
+    expect(first[1]).toMatchObject({ next: { revalidate: 300 } })
+    expect(second[1]).toMatchObject({ next: { revalidate: false } })
+  })
+
+  it('makes one request when the backend answers, and does not repeat a 404', async () => {
+    const { getStats, orLastGood } = await importApiWithBackend()
+
+    fetchMock.mockResolvedValueOnce(mockJsonResponse({ findings: 1 }))
+    await expect(orLastGood(getStats)).resolves.toEqual({ findings: 1 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fetchMock.mockResolvedValueOnce(mockJsonResponse({}, { ok: false, status: 404 }))
+    await expect(orLastGood(getStats)).rejects.toThrow('Backend 404: /api/stats')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('backend error kinds', () => {
   let fetchMock: FetchMock
 

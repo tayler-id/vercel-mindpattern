@@ -100,10 +100,16 @@ export function isBackendUnreachable(err: unknown): boolean {
   return err instanceof BackendError && err.kind !== 'not_found'
 }
 
+type FetchOpts = {
+  /** Seconds a saved response stays usable. `false` accepts one of any age. */
+  revalidate?: number | false
+  timeoutMs?: number
+}
+
 export async function backendFetch<T>(
   path: string,
   params?: Record<string, string>,
-  opts?: { revalidate?: number },
+  opts?: FetchOpts,
 ): Promise<T> {
   const url = new URL(path, BACKEND_URL)
   if (params) {
@@ -115,7 +121,7 @@ export async function backendFetch<T>(
   try {
     res = await fetch(url.toString(), {
       next: { revalidate: opts?.revalidate ?? 300 },
-      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? BACKEND_TIMEOUT_MS),
     })
   } catch (err) {
     throw asBackendError(path, err)
@@ -132,6 +138,28 @@ export async function backendFetch<T>(
     // A wedged box can send headers and then drop the socket. That is a
     // transport failure, not a real 200 with no content.
     throw new BackendError(res.status, path, 'network', { cause: err })
+  }
+}
+
+// With no saved response this becomes one short retry, so it cannot add
+// another full timeout to a render that has already waited one out.
+const LAST_GOOD: FetchOpts = { revalidate: false, timeoutMs: 1_500 }
+
+/**
+ * Runs `load`, and if the backend does not answer, runs it again accepting the
+ * last response Next saved for the same request, however old.
+ *
+ * A cached page needs this because Next ignores an expired response while it
+ * rebuilds one, so an outage that a per-request render would have papered over
+ * with older data fails the rebuild instead. `load` must pass the options it
+ * is given to its fetch and change nothing else, or the cache key differs.
+ */
+export async function orLastGood<T>(load: (opts?: FetchOpts) => Promise<T>): Promise<T> {
+  try {
+    return await load()
+  } catch (err) {
+    if (!isBackendUnreachable(err)) throw err
+    return load(LAST_GOOD)
   }
 }
 
@@ -180,8 +208,8 @@ export function backendAssetUrl(path: string): string {
 
 // ── Typed helpers over the live backend (reused by Server Components) ──────────
 
-export function getStats() {
-  return backendFetch<Stats>('/api/stats')
+export function getStats(fetchOpts?: FetchOpts) {
+  return backendFetch<Stats>('/api/stats', undefined, fetchOpts)
 }
 
 export function getFindings(opts: {
@@ -189,13 +217,13 @@ export function getFindings(opts: {
   offset?: number
   agent?: string
   importance?: string
-} = {}) {
+} = {}, fetchOpts?: FetchOpts) {
   const params: Record<string, string> = {}
   if (opts.limit != null) params.limit = String(opts.limit)
   if (opts.offset != null) params.offset = String(opts.offset)
   if (opts.agent) params.agent = opts.agent
   if (opts.importance) params.importance = opts.importance
-  return backendFetch<Finding[]>('/api/findings', params)
+  return backendFetch<Finding[]>('/api/findings', params, fetchOpts)
 }
 
 export function getFeed(opts: {
@@ -203,20 +231,23 @@ export function getFeed(opts: {
   offset?: number
   date?: string
   since?: string
-} = {}) {
+} = {}, fetchOpts?: FetchOpts) {
   const params: Record<string, string> = { user: 'ramsay' }
   if (opts.limit != null) params.limit = String(opts.limit)
   if (opts.offset != null) params.offset = String(opts.offset)
   if (opts.date) params.date = opts.date
   if (opts.since) params.since = opts.since
-  return backendFetch<FeedResponse>('/api/feed', params)
+  return backendFetch<FeedResponse>('/api/feed', params, fetchOpts)
 }
 
-export function getStories(opts: { limit?: number; offset?: number } = {}) {
+export function getStories(
+  opts: { limit?: number; offset?: number } = {},
+  fetchOpts?: FetchOpts,
+) {
   const params: Record<string, string> = { user: 'ramsay' }
   if (opts.limit != null) params.limit = String(opts.limit)
   if (opts.offset != null) params.offset = String(opts.offset)
-  return backendFetch<StoriesResponse>('/api/stories', params)
+  return backendFetch<StoriesResponse>('/api/stories', params, fetchOpts)
 }
 
 // Detail payloads only change when the pipeline publishes or backfills, so
@@ -333,22 +364,27 @@ export async function getStory(slug: string): Promise<PublicStory | null> {
   }
 }
 
-export function getTrending(opts: { limit?: number } = {}) {
+export function getTrending(opts: { limit?: number } = {}, fetchOpts?: FetchOpts) {
   return backendFetch<{ kind: 'trending'; items: import('./types').TrendingStory[]; total: number }>(
     '/api/trending',
     { user: 'ramsay', limit: String(opts.limit ?? 30) },
+    fetchOpts,
   )
 }
 
-export function getPopular(opts: { window?: 'all' | '7d'; limit?: number } = {}) {
+export function getPopular(
+  opts: { window?: 'all' | '7d'; limit?: number } = {},
+  fetchOpts?: FetchOpts,
+) {
   return backendFetch<{ kind: 'popular'; items: import('./types').TrendingStory[]; total: number }>(
     '/api/popular',
     { user: 'ramsay', window: opts.window ?? 'all', limit: String(opts.limit ?? 30) },
+    fetchOpts,
   )
 }
 
-export function getReports() {
-  return backendFetch<ReportListItem[]>('/api/reports', { user: 'ramsay' })
+export function getReports(fetchOpts?: FetchOpts) {
+  return backendFetch<ReportListItem[]>('/api/reports', { user: 'ramsay' }, fetchOpts)
 }
 
 export type ArchiveLookup = {

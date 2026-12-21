@@ -8,6 +8,7 @@ import {
   getStats,
   getStories,
   getTrending,
+  orLastGood,
 } from '@/lib/api'
 import type { FeedItem, Finding, PublicStory, ReportListItem, Stats, TrendingStory } from '@/lib/types'
 import { WireList } from '@/components/wire/wire-list'
@@ -56,11 +57,14 @@ export function wireMetadata(view: WireView): Metadata {
   }
 }
 
+const storiesOrLastGood = (opts: { limit: number; offset?: number }) =>
+  orLastGood((o) => getStories(opts, o))
+
 /** The complete published-story archive for the rail (bounded for safety).
     The backend rejects limit > 50, so page in 50s — all pages in parallel,
     not a sequential round-trip chain. */
 async function getAllStories(cap = 300): Promise<{ items: PublicStory[]; total: number }> {
-  const first = await getStories({ limit: 50 })
+  const first = await storiesOrLastGood({ limit: 50 })
   const items = [...first.items]
   const total = first.total || items.length
   if (!first.has_more || items.length >= cap) return { items, total }
@@ -71,7 +75,7 @@ async function getAllStories(cap = 300): Promise<{ items: PublicStory[]; total: 
   )
   const pages = await Promise.all(
     offsets.map((offset) =>
-      getStories({ limit: 50, offset }).catch(() => ({ items: [] as PublicStory[] })),
+      storiesOrLastGood({ limit: 50, offset }).catch(() => ({ items: [] as PublicStory[] })),
     ),
   )
   for (const page of pages) items.push(...page.items)
@@ -148,11 +152,16 @@ function toWireStory(story: TrendingStory) {
   }
 }
 
+/**
+ * Throws when there is nothing to list. This page is cached, so returning an
+ * empty one would save it over the last good copy, which is how the homepage
+ * read "The wire is quiet" through the December 2026 outages. When a rebuild
+ * throws, Next keeps serving the page it already has.
+ */
 export async function renderWire(view: WireView) {
-
   const [stats, reports, archive] = await Promise.all([
-    getStats().catch(() => null as Stats | null),
-    getReports().catch(() => [] as ReportListItem[]),
+    orLastGood(getStats).catch(() => null as Stats | null),
+    orLastGood(getReports).catch(() => [] as ReportListItem[]),
     getAllStories().catch(() => ({ items: [] as PublicStory[], total: 0 })),
   ])
   const today = stats ? (Object.entries(stats.by_date).sort().at(-1)?.[1] ?? 0) : 0
@@ -165,44 +174,43 @@ export async function renderWire(view: WireView) {
   let stories: PublicStory[] = []
   try {
     if (view === 'topics') {
-      findings = await getFindings({ importance: 'high', limit: 80 })
+      findings = await orLastGood((o) => getFindings({ importance: 'high', limit: 80 }, o))
     } else if (view === 'latest') {
-      const feed = await getFeed({ limit: 60 })
+      const feed = await orLastGood((o) => getFeed({ limit: 60 }, o))
       findings = feed.items
     } else if (view === 'most-read') {
       // Real reads rank first; newest stories fill the rest while the
       // event store is young so the tab is always a full page.
       const [popular, latest] = await Promise.all([
-        getPopular({ window: 'all', limit: 50 }),
-        getStories({ limit: 50 }),
+        orLastGood((o) => getPopular({ window: 'all', limit: 50 }, o)),
+        storiesOrLastGood({ limit: 50 }),
       ])
       const seen = new Set(popular.items.map((s) => s.slug))
       stories = [...popular.items, ...latest.items.filter((s) => !seen.has(s.slug))].slice(0, 50)
     } else {
       // Trending: blended reader-signal + corpus score, newest pool of 400.
-      const trending = await getTrending({ limit: 60 })
+      const trending = await orLastGood((o) => getTrending({ limit: 60 }, o))
       stories = trending.items
       if (stories.length < 20) {
         // Cold start (no events yet): fall back to newest-first.
         const [first, second] = await Promise.all([
-          getStories({ limit: 50 }),
-          getStories({ limit: 50, offset: 50 }),
+          storiesOrLastGood({ limit: 50 }),
+          storiesOrLastGood({ limit: 50, offset: 50 }),
         ])
-        stories = [...first.items, ...second.items]
+        const newest = [...first.items, ...second.items]
+        if (newest.length > stories.length) stories = newest
       }
     }
   } catch {
-    try {
-      findings =
-        view === 'latest'
-          ? await getFindings({ limit: 40 })
-          : await getFindings({ importance: 'high', limit: 40 })
-    } catch {
-      /* empty state below */
-    }
+    findings =
+      view === 'latest'
+        ? await getFindings({ limit: 40 })
+        : await getFindings({ importance: 'high', limit: 40 })
+  }
+  if (stories.length === 0 && findings.length === 0) {
+    throw new Error(`The ${view} wire came back empty`)
   }
 
-  const hasItems = stories.length > 0 || findings.length > 0
   const grouped: Record<string, Array<Finding | FeedItem>> = {}
   if (view === 'topics') {
     for (const f of findings) {
@@ -286,11 +294,6 @@ export async function renderWire(view: WireView) {
                   </ol>
                 </section>
               ))
-            )}
-            {!hasItems && (
-              <p className="px-4 py-10 text-center font-mono text-[0.8125rem] text-ink-faint">
-                The wire is quiet. Nothing is loading right now.
-              </p>
             )}
           </div>
         </div>

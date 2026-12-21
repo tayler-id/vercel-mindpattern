@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { BackendError } from '@/lib/api'
+import { WIRE_VIEWS } from '@/lib/wire-views'
 
 const api = vi.hoisted(() => ({
   backendFetch: vi.fn(),
@@ -255,10 +257,69 @@ describe('app route pages', () => {
     await expect(WireViewPage({ params: Promise.resolve({ view: 'bogus' }) })).rejects.toThrow('NEXT_NOT_FOUND')
     expect(screen.getByText('NEWS')).toBeInTheDocument()
 
+    // Findings stand in when the trending list alone is broken.
     api.getTrending.mockRejectedValueOnce(new Error('down'))
-    api.getFindings.mockRejectedValueOnce(new Error('down'))
     render(await WirePage())
-    expect(screen.getByText('The wire is quiet. Nothing is loading right now.')).toBeInTheDocument()
+    expect(screen.getAllByTestId('wire-row').at(-1)).toHaveTextContent('1:Finding One')
+  })
+
+  // The page is cached for five minutes at a time, so a returned empty page
+  // replaces the good one. A throw is what makes Next keep the good one.
+  it('throws instead of rendering an empty wire, on every tab', async () => {
+    const down = () => new BackendError(503, '/api')
+    const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
+    const open = (view: string) => WireViewPage({ params: Promise.resolve({ view }) })
+
+    for (const mock of Object.values(api)) mock.mockImplementation(async () => { throw down() })
+    for (const view of WIRE_VIEWS) await expect(open(view), view).rejects.toThrow()
+
+    api.getStats.mockResolvedValue({ findings: 10, sources: 2, by_date: {}, by_agent: {} })
+    api.getReports.mockResolvedValue([])
+    for (const list of [api.getTrending, api.getPopular, api.getFeed, api.getStories]) {
+      list.mockResolvedValue({ items: [], total: 0, has_more: false })
+    }
+    api.getFindings.mockResolvedValue([])
+    for (const view of WIRE_VIEWS) await expect(open(view), view).rejects.toThrow(/came back empty/)
+  })
+
+  it('fills every part of the wire from its last good response while the backend is down', async () => {
+    // Each helper takes its fetch options last. Only a request that accepts a
+    // response of any age gets an answer here.
+    const saved = <T,>(value: T) => async (...args: unknown[]) => {
+      const opts = args.at(-1) as { revalidate?: unknown } | undefined
+      if (opts?.revalidate !== false) throw new BackendError(503, '/api')
+      return value
+    }
+    const items = Array.from({ length: 20 }, (_, i) => ({ ...story, slug: `story-${i}` }))
+    api.getStats.mockImplementation(saved({ findings: 4321, sources: 2, by_date: {}, by_agent: {} }))
+    api.getReports.mockImplementation(saved([{ date: '2026-07-03', title: 'Newest', filename: 'n.md', size: 1 }]))
+    api.getStories.mockImplementation(saved({ items, total: 75, has_more: false }))
+    api.getTrending.mockImplementation(saved({ items }))
+    api.getPopular.mockImplementation(saved({ items }))
+    api.getFeed.mockImplementation(saved({ items: [finding] }))
+    api.getFindings.mockImplementation(saved([finding]))
+    const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
+
+    for (const view of WIRE_VIEWS) {
+      const { unmount } = render(await WireViewPage({ params: Promise.resolve({ view }) }))
+      expect(screen.getByText('latest 20 of 75'), view).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /Latest briefing/ }), view).toBeInTheDocument()
+      const list = view === 'latest' || view === 'topics' ? 'wire-row' : 'wire-list'
+      expect(screen.getByTestId(list), view).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('still lists stories when only the stats, briefing and archive calls fail', async () => {
+    for (const mock of [api.getStats, api.getReports, api.getStories]) {
+      mock.mockImplementation(async () => { throw new BackendError(503, '/api') })
+    }
+    api.getTrending.mockResolvedValue({ items: Array.from({ length: 20 }, () => story) })
+    const { default: WireViewPage } = await import('./(app)/wire/[view]/page')
+
+    render(await WireViewPage({ params: Promise.resolve({ view: 'trending' }) }))
+    expect(screen.getByTestId('wire-list')).toHaveTextContent('Story One')
+    expect(screen.queryByRole('link', { name: /Latest briefing/ })).not.toBeInTheDocument()
   })
 
   // A full story carries its body, graph edges and evidence. Sixty of them in
