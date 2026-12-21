@@ -21,9 +21,9 @@ const FOCUS_RING = 'focus-visible:outline-2 focus-visible:outline-ink focus-visi
 export function SearchClient() {
   const router = useRouter()
   const params = useSearchParams()
-  const [q, setQ] = useState(params.get('q') ?? '')
+  const [q, setQ] = useState(params?.get('q') ?? '')
   const [types, setTypes] = useState<string[]>(
-    (params.get('types') ?? 'stories,findings,entities,sources').split(','),
+    (params?.get('types') ?? 'stories,findings,entities,sources').split(','),
   )
   const [groups, setGroups] = useState<Groups>({})
   const [busy, setBusy] = useState(false)
@@ -51,7 +51,7 @@ export function SearchClient() {
 
   useEffect(() => {
     inputRef.current?.focus()
-    const initial = params.get('q')
+    const initial = params?.get('q')
     if (initial) run(initial, types)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

@@ -1,12 +1,31 @@
 import type { Metadata, Viewport } from 'next'
+import { Archivo, IBM_Plex_Mono, Source_Serif_4 } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { PageViewTracker } from '@/components/analytics/page-view'
 import { WebVitalsTracker } from '@/components/analytics/web-vitals'
 import { SearchHotkey } from '@/components/search/search-hotkey'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { fontVariables } from '@/lib/fonts'
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site'
 import './globals.css'
+
+const archivo = Archivo({
+  variable: '--font-archivo',
+  subsets: ['latin'],
+  axes: ['wdth'],
+  display: 'swap',
+})
+const plexMono = IBM_Plex_Mono({
+  variable: '--font-plex-mono',
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  display: 'swap',
+})
+const sourceSerif = Source_Serif_4({
+  variable: '--font-source-serif',
+  subsets: ['latin'],
+  style: ['normal', 'italic'],
+  display: 'swap',
+})
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -71,7 +90,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="en"
       suppressHydrationWarning
-      className={fontVariables}
+      className={`${archivo.variable} ${plexMono.variable} ${sourceSerif.variable}`}
     >
       <body suppressHydrationWarning className="font-sans antialiased">
         <TooltipProvider>{children}</TooltipProvider>
